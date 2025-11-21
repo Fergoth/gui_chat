@@ -11,12 +11,18 @@ from authorize import authorize, InvalidHash
 logger = logging.getLogger("gui")
 
 
-async def send_messages(queue: asyncio.Queue, host: str, port: int):
+async def send_messages(
+    queue: asyncio.Queue, status_queue: asyncio.Queue, host: str, port: int
+):
+    status_queue.put_nowait(gui.SendingConnectionStateChanged.INITIATED)
     async with open_async_connection(host, port) as (reader, writer):
+        status_queue.put_nowait(gui.SendingConnectionStateChanged.ESTABLISHED)
         info = await authorize(reader, writer, args.token)
         logger.info(
             f"Пользователь {info['nickname']} {info['account_hash']} подключился"
         )
+        event = gui.NicknameReceived(info["nickname"])
+        status_queue.put_nowait(event)
         while True:
             message = await queue.get()
             encoded_message = message.strip().replace("\n", "").encode() + b"\n\n"
@@ -26,9 +32,15 @@ async def send_messages(queue: asyncio.Queue, host: str, port: int):
 
 
 async def read_messages(
-    queue: asyncio.Queue, log_queue: asyncio.Queue, host: str, port: int
+    queue: asyncio.Queue,
+    status_queue: asyncio.Queue,
+    log_queue: asyncio.Queue,
+    host: str,
+    port: int,
 ):
+    status_queue.put_nowait(gui.ReadConnectionStateChanged.INITIATED)
     async with open_async_connection(host, port) as (reader, writer):
+        status_queue.put_nowait(gui.ReadConnectionStateChanged.ESTABLISHED)
         while True:
             data = await reader.readuntil(separator=b"\n")
             data_with_timestamp = add_timestamp(data.decode())
@@ -58,8 +70,16 @@ async def main():
     load_messages(args.logfile, messages_queue)
     try:
         await asyncio.gather(
-            send_messages(sending_queue, args.host, args.write_port),
-            read_messages(messages_queue, log_queue, args.host, args.read_port),
+            send_messages(
+                sending_queue, status_updates_queue, args.host, args.write_port
+            ),
+            read_messages(
+                messages_queue,
+                status_updates_queue,
+                log_queue,
+                args.host,
+                args.read_port,
+            ),
             log_messages(args.logfile, log_queue),
             gui.draw(messages_queue, sending_queue, status_updates_queue),
         )
