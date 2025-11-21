@@ -1,12 +1,11 @@
 import asyncio
-import datetime
 import logging
 
 import aiofiles  # type: ignore
 import configargparse  # type: ignore
 
 import gui
-from utilities import open_async_connection
+from utilities import open_async_connection, add_timestamp
 
 logger = logging.getLogger("gui")
 
@@ -24,17 +23,16 @@ async def read_messages(
     async with open_async_connection(host, port) as (reader, writer):
         while True:
             data = await reader.readuntil(separator=b"\n")
-            queue.put_nowait(data.decode())
-            log_queue.put_nowait(data.decode())
+            data_with_timestamp = add_timestamp(data.decode())
+            queue.put_nowait(data_with_timestamp)
+            log_queue.put_nowait(data_with_timestamp)
 
 
 async def log_messages(filepath: str, queue: asyncio.Queue):
     async with aiofiles.open(f"{filepath}", mode="a") as f:
         while True:
-            data = await queue.get()
-            await f.write(
-                f"[{datetime.datetime.now().strftime('%d.%m.%y %H:%M')}] {data}"
-            )
+            message_with_timestamp = await queue.get()
+            await f.write(message_with_timestamp)
 
 
 def load_messages(filepath: str, queue: asyncio.Queue):
@@ -50,7 +48,7 @@ async def main():
     log_queue = asyncio.Queue()
 
     load_messages(args.logfile, messages_queue)
-    
+
     await asyncio.gather(
         send_messages(sending_queue, args.host, args.write_port),
         read_messages(messages_queue, log_queue, args.host, args.read_port),
