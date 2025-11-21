@@ -3,18 +3,26 @@ import logging
 
 import aiofiles  # type: ignore
 import configargparse  # type: ignore
-
+from tkinter import messagebox
 import gui
 from utilities import open_async_connection, add_timestamp
+from authorize import authorize, InvalidHash
 
 logger = logging.getLogger("gui")
 
 
 async def send_messages(queue: asyncio.Queue, host: str, port: int):
     async with open_async_connection(host, port) as (reader, writer):
+        info = await authorize(reader, writer, args.token)
+        logger.info(
+            f"Пользователь {info['nickname']} {info['account_hash']} подключился"
+        )
         while True:
             message = await queue.get()
-            logger.info(f"Пользователь говорит: {message}")
+            encoded_message = message.strip().replace("\n", "").encode() + b"\n\n"
+            writer.write(encoded_message)
+            await writer.drain()
+            logger.info(f"Отправлено сообщение: {message}")
 
 
 async def read_messages(
@@ -48,13 +56,16 @@ async def main():
     log_queue = asyncio.Queue()
 
     load_messages(args.logfile, messages_queue)
-
-    await asyncio.gather(
-        send_messages(sending_queue, args.host, args.write_port),
-        read_messages(messages_queue, log_queue, args.host, args.read_port),
-        log_messages(args.logfile, log_queue),
-        gui.draw(messages_queue, sending_queue, status_updates_queue),
-    )
+    try:
+        await asyncio.gather(
+            send_messages(sending_queue, args.host, args.write_port),
+            read_messages(messages_queue, log_queue, args.host, args.read_port),
+            log_messages(args.logfile, log_queue),
+            gui.draw(messages_queue, sending_queue, status_updates_queue),
+        )
+    except InvalidHash as e:
+        logger.error(e)
+        messagebox.showerror("Ошибка", "Неверный токен")
 
 
 if __name__ == "__main__":
