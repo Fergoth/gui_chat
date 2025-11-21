@@ -1,26 +1,50 @@
 import asyncio
-import time
+import datetime
 
+import aiofiles  # type: ignore
 import configargparse  # type: ignore
 
 import gui
+from utilities import open_async_connection
+
+
+async def read_messages(
+    queue: asyncio.Queue, log_queue: asyncio.Queue, host: str, port: int
+):
+    async with open_async_connection(host, port) as (reader, writer):
+        while True:
+            data = await reader.readuntil(separator=b"\n")
+            queue.put_nowait(data.decode())
+            log_queue.put_nowait(data.decode())
+
+
+async def log_messages(filepath: str, queue: asyncio.Queue):
+    async with aiofiles.open(f"{filepath}", mode="a") as f:
+        while True:
+            data = await queue.get()
+            await f.write(
+                f"[{datetime.datetime.now().strftime('%d.%m.%y %H:%M')}] {data}"
+            )
+
+
+def load_messages(filepath: str, queue: asyncio.Queue):
+    with open(filepath, "r") as f:
+        for line in f:
+            queue.put_nowait(line)
 
 
 async def main():
     messages_queue = asyncio.Queue()
     sending_queue = asyncio.Queue()
     status_updates_queue = asyncio.Queue()
+    log_queue = asyncio.Queue()
 
+    load_messages(args.logfile, messages_queue)
     await asyncio.gather(
-        generate_messages(messages_queue),
+        read_messages(messages_queue, log_queue, args.host, args.read_port),
+        log_messages(args.logfile, log_queue),
         gui.draw(messages_queue, sending_queue, status_updates_queue),
     )
-
-
-async def generate_messages(queue):
-    while True:
-        await asyncio.sleep(1)
-        queue.put_nowait(f"time: {time.time()}")
 
 
 if __name__ == "__main__":
