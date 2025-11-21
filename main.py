@@ -1,11 +1,21 @@
 import asyncio
 import datetime
+import logging
 
 import aiofiles  # type: ignore
 import configargparse  # type: ignore
 
 import gui
 from utilities import open_async_connection
+
+logger = logging.getLogger("gui")
+
+
+async def send_messages(queue: asyncio.Queue, host: str, port: int):
+    async with open_async_connection(host, port) as (reader, writer):
+        while True:
+            message = await queue.get()
+            logger.info(f"Пользователь говорит: {message}")
 
 
 async def read_messages(
@@ -40,7 +50,9 @@ async def main():
     log_queue = asyncio.Queue()
 
     load_messages(args.logfile, messages_queue)
+    
     await asyncio.gather(
+        send_messages(sending_queue, args.host, args.write_port),
         read_messages(messages_queue, log_queue, args.host, args.read_port),
         log_messages(args.logfile, log_queue),
         gui.draw(messages_queue, sending_queue, status_updates_queue),
@@ -48,6 +60,12 @@ async def main():
 
 
 if __name__ == "__main__":
+    handler = logging.StreamHandler()
+    formater = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    handler.setFormatter(formater)
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+
     parser = configargparse.ArgParser(default_config_files=[".env"])
     parser.add("--host", default="minechat.dvmn.org", help="Хост")
     parser.add("--read_port", default=5000, help="Порт для чтения сообщений")
@@ -65,4 +83,5 @@ if __name__ == "__main__":
         "--hash_filename", default="local_account.txt", help="Файл для хранения хеша"
     )
     args = parser.parse_args()
+
     asyncio.run(main())
