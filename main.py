@@ -14,8 +14,12 @@ watchdog_logger = logging.getLogger("watchdog")
 
 async def watch_for_connection(queue: asyncio.Queue):
     while True:
-        message = await queue.get()
-        watchdog_logger.info(message)
+        try:
+            async with asyncio.timeout(1):
+                message = await queue.get()
+                watchdog_logger.info(message)
+        except asyncio.TimeoutError:
+            watchdog_logger.info('1s timeout is elapsed')
 
 
 async def send_messages(
