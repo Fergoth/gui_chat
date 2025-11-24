@@ -1,15 +1,10 @@
-import configargparse
 import asyncio
 import json
-import sys
 import tkinter as tk
-from json import JSONDecodeError
 from tkinter import messagebox
 
-import aiofiles
-from anyio import create_task_group
+import configargparse
 
-from gui import update_tk, TkAppClosed, process_new_message
 from utilities import open_async_connection, save_local_hash
 
 
@@ -50,7 +45,9 @@ if __name__ == "__main__":
     root.geometry("300x100")
     root.resizable(False, False)
     ent = tk.Entry(root, width=20, font=("Arial", 10))
-    btn = tk.Button(root, text="Зарегистрировать", command=lambda: register(root,ent.get()))
+    btn = tk.Button(
+        root, text="Зарегистрировать", command=lambda: register(root, ent.get())
+    )
     ent.pack()
     btn.pack()
     root.mainloop()
