@@ -9,18 +9,28 @@ from utilities import open_async_connection, add_timestamp
 from authorize import authorize, InvalidHash
 
 logger = logging.getLogger("gui")
+watchdog_logger = logging.getLogger("watchdog")
+
+
+async def watch_for_connection(queue: asyncio.Queue):
+    while True:
+        message = await queue.get()
+        watchdog_logger.info(message)
 
 
 async def send_messages(
-    queue: asyncio.Queue, status_queue: asyncio.Queue, host: str, port: int
+    queue: asyncio.Queue,
+    status_queue: asyncio.Queue,
+    watchdog_queue: asyncio.Queue,
+    host: str,
+    port: int,
 ):
     status_queue.put_nowait(gui.SendingConnectionStateChanged.INITIATED)
     async with open_async_connection(host, port) as (reader, writer):
         status_queue.put_nowait(gui.SendingConnectionStateChanged.ESTABLISHED)
+        watchdog_queue.put_nowait("Connection is alive. Prompt before auth")
         info = await authorize(reader, writer, args.token)
-        logger.info(
-            f"Пользователь {info['nickname']} {info['account_hash']} подключился"
-        )
+        watchdog_queue.put_nowait("Connection is alive. Authorization done")
         event = gui.NicknameReceived(info["nickname"])
         status_queue.put_nowait(event)
         while True:
@@ -28,13 +38,14 @@ async def send_messages(
             encoded_message = message.strip().replace("\n", "").encode() + b"\n\n"
             writer.write(encoded_message)
             await writer.drain()
-            logger.info(f"Отправлено сообщение: {message}")
+            watchdog_queue.put_nowait("Connection is alive. Message sent")
 
 
 async def read_messages(
     queue: asyncio.Queue,
     status_queue: asyncio.Queue,
     log_queue: asyncio.Queue,
+    watchdog_queue: asyncio.Queue,
     host: str,
     port: int,
 ):
@@ -43,6 +54,7 @@ async def read_messages(
         status_queue.put_nowait(gui.ReadConnectionStateChanged.ESTABLISHED)
         while True:
             data = await reader.readuntil(separator=b"\n")
+            watchdog_queue.put_nowait("Connection is alive. New message in chat")
             data_with_timestamp = add_timestamp(data.decode())
             queue.put_nowait(data_with_timestamp)
             log_queue.put_nowait(data_with_timestamp)
@@ -66,21 +78,28 @@ async def main():
     sending_queue = asyncio.Queue()
     status_updates_queue = asyncio.Queue()
     log_queue = asyncio.Queue()
+    watchdog_queue = asyncio.Queue()
 
     load_messages(args.logfile, messages_queue)
     try:
         await asyncio.gather(
             send_messages(
-                sending_queue, status_updates_queue, args.host, args.write_port
+                sending_queue,
+                status_updates_queue,
+                watchdog_queue,
+                args.host,
+                args.write_port,
             ),
             read_messages(
                 messages_queue,
                 status_updates_queue,
                 log_queue,
+                watchdog_queue,
                 args.host,
                 args.read_port,
             ),
             log_messages(args.logfile, log_queue),
+            watch_for_connection(watchdog_queue),
             gui.draw(messages_queue, sending_queue, status_updates_queue),
         )
     except InvalidHash as e:
@@ -94,6 +113,8 @@ if __name__ == "__main__":
     handler.setFormatter(formater)
     logger.addHandler(handler)
     logger.setLevel(logging.DEBUG)
+    watchdog_logger.addHandler(handler)
+    watchdog_logger.setLevel(logging.INFO)
 
     parser = configargparse.ArgParser(default_config_files=[".env"])
     parser.add("--host", default="minechat.dvmn.org", help="Хост")
