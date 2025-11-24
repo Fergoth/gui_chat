@@ -138,9 +138,11 @@ async def main():
             tg.start_soon(handle_connection, queues)
             tg.start_soon(log_messages, args.logfile, log_queue)
             tg.start_soon(gui.draw, messages_queue, sending_queue, status_updates_queue)
-    except InvalidHash as e:
+    except* InvalidHash as e:
         logger.error(e)
         messagebox.showerror("Ошибка", "Неверный токен")
+    except* gui.TkAppClosed:
+        logger.info("Выход из программы")
 
 
 if __name__ == "__main__":
@@ -169,5 +171,7 @@ if __name__ == "__main__":
         "--hash_filename", default="local_account.txt", help="Файл для хранения хеша"
     )
     args = parser.parse_args()
-
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Выход из программы")
