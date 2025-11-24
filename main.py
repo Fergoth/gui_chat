@@ -11,15 +11,18 @@ from authorize import authorize, InvalidHash
 logger = logging.getLogger("gui")
 watchdog_logger = logging.getLogger("watchdog")
 
+TIMEOUT = 5
+
 
 async def watch_for_connection(queue: asyncio.Queue):
     while True:
         try:
-            async with asyncio.timeout(1):
+            async with asyncio.timeout(TIMEOUT):
                 message = await queue.get()
                 watchdog_logger.info(message)
         except asyncio.TimeoutError:
-            watchdog_logger.info('1s timeout is elapsed')
+            watchdog_logger.info(f"{TIMEOUT}s timeout is elapsed")
+            raise ConnectionError("Connection is not alive")
 
 
 async def send_messages(
