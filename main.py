@@ -9,7 +9,7 @@ from anyio import create_task_group
 
 import gui
 from authorize import InvalidHash, authorize
-from utilities import add_timestamp, open_async_connection
+from utilities import add_timestamp, open_async_connection, load_hash_from_file
 
 logger = logging.getLogger("gui")
 watchdog_logger = logging.getLogger("watchdog")
@@ -44,7 +44,14 @@ async def send_messages(
         async with open_async_connection(host, port) as (reader, writer):
             status_queue.put_nowait(gui.SendingConnectionStateChanged.ESTABLISHED)
             watchdog_queue.put_nowait("Connection is alive. Prompt before auth")
-            info = await authorize(reader, writer, args.token)
+            if args.token is not None:
+                token = args.token
+            else:
+                try:
+                    args.token = token = load_hash_from_file(args.hash_filename)
+                except FileNotFoundError:
+                    raise InvalidHash("Hash file not found")
+            info = await authorize(reader, writer, token)
             watchdog_queue.put_nowait("Connection is alive. Authorization done")
             event = gui.NicknameReceived(info["nickname"])
             status_queue.put_nowait(event)
